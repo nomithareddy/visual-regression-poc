@@ -1,0 +1,47 @@
+{
+  "name": "visual-regression-poc",
+  "version": "1.0.0",
+  "description": "Production-style Visual Regression Testing POC using React, Playwright, BrowserStack Percy, and GitHub Actions CI/CD",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview --port 4173",
+    "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
+    "test": "playwright test",
+    "test:ui": "playwright test --ui",
+    "test:debug": "playwright test --debug",
+    "test:headed": "playwright test --headed",
+    "test:report": "playwright show-report",
+    "percy:test": "percy exec -- playwright test",
+    "percy:test:mobile": "percy exec -- playwright test --project=mobile",
+    "percy:test:tablet": "percy exec -- playwright test --project=tablet",
+    "percy:test:desktop": "percy exec -- playwright test --project=desktop",
+    "start:preview": "vite preview --port 4173 --host"
+  },
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-router-dom": "^6.20.0",
+    "lucide-react": "^0.294.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.40.0",
+    "@percy/cli": "^1.27.0",
+    "@percy/playwright": "^1.0.4",
+    "@types/react": "^18.2.37",
+    "@types/react-dom": "^18.2.15",
+    "@types/node": "^20.9.0",
+    "@vitejs/plugin-react": "^4.1.1",
+    "typescript": "^5.2.2",
+    "vite": "^5.0.0",
+    "eslint": "^8.53.0",
+    "@typescript-eslint/eslint-plugin": "^6.10.0",
+    "@typescript-eslint/parser": "^6.10.0",
+    "eslint-plugin-react-hooks": "^4.6.0",
+    "eslint-plugin-react-refresh": "^0.4.4"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

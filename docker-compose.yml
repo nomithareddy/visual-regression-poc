@@ -1,0 +1,75 @@
+# ============================================================
+# Docker Compose — Visual Regression Testing POC
+# ============================================================
+#
+# Services:
+#   app       - React app preview server (production build)
+#   tests     - Playwright + Percy test runner
+#
+# Usage:
+#   Start app only:         docker compose up app
+#   Run visual tests:       docker compose run --rm tests
+#   Run specific test:      docker compose run --rm tests npx playwright test login.spec.ts
+#   Run without Percy:      docker compose run --rm tests npx playwright test
+#
+# Required env vars (set in .env file or environment):
+#   PERCY_TOKEN   - Your BrowserStack Percy project token
+# ============================================================
+
+version: '3.9'
+
+services:
+  # ── React App (Production Preview) ─────────────────────────
+  app:
+    build:
+      context: .
+      target: runner
+    ports:
+      - "4173:4173"
+    environment:
+      - NODE_ENV=production
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:4173"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  # ── Test Runner (Playwright + Percy) ─────────────────────────
+  tests:
+    build:
+      context: .
+      target: tester
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      # Percy token from .env file or host environment
+      - PERCY_TOKEN=${PERCY_TOKEN}
+      # Point tests at the app container
+      - BASE_URL=http://app:4173
+      - CI=true
+    volumes:
+      # Mount test results out for inspection
+      - ./playwright-report:/app/playwright-report
+      - ./test-results:/app/test-results
+    command: >
+      sh -c "npx percy exec -- npx playwright test"
+
+  # ── Dev Server (for local development) ─────────────────────
+  dev:
+    build:
+      context: .
+      target: builder
+    ports:
+      - "3000:3000"
+    volumes:
+      # Hot reload: mount source code
+      - ./src:/app/src
+      - ./public:/app/public
+    environment:
+      - NODE_ENV=development
+    command: npm run dev
+    profiles:
+      - dev

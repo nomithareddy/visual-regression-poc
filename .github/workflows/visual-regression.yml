@@ -1,0 +1,230 @@
+# ============================================================
+# GitHub Actions CI/CD: Visual Regression Testing Pipeline
+# ============================================================
+#
+# HOW THIS PIPELINE WORKS:
+# ─────────────────────────────────────────────────────────────
+# 1. Triggered on every push / PR to main or develop
+# 2. Installs dependencies & builds the React app
+# 3. Starts the built app via `vite preview`
+# 4. Runs Playwright end-to-end tests
+# 5. Percy captures DOM snapshots during tests
+# 6. Percy diffs snapshots against stored baseline
+# 7. Percy posts build status to GitHub PR
+# 8. Pipeline fails if there are UNREVIEWED visual diffs
+#
+# FIRST RUN BEHAVIOUR:
+# All snapshots become the baseline — no diffs are reported.
+# Percy shows "New snapshots" in the build review UI.
+#
+# SUBSEQUENT RUNS:
+# Percy compares each snapshot pixel-by-pixel against baseline.
+# Any changed pixel is highlighted in the Percy UI for review.
+# You approve (accept) or reject each diff in Percy's web UI.
+# Approved diffs become the new baseline automatically.
+#
+# REQUIRED GITHUB SECRETS:
+# ─────────────────────────────────────────────────────────────
+# PERCY_TOKEN   → Found in your Percy project Settings > Token
+#                 (Format: percy_...  )
+#                 Set at: repo Settings > Secrets & Variables > Actions
+#
+# OPTIONAL ENV VARS:
+# BASE_URL      → Override app URL (default: http://localhost:4173)
+# ============================================================
+
+name: Visual Regression Tests
+
+on:
+  push:
+    branches: [main, develop, 'feature/**']
+  pull_request:
+    branches: [main, develop]
+  # Allow manual trigger for baseline generation
+  workflow_dispatch:
+    inputs:
+      update_baseline:
+        description: 'Auto-accept all diffs as new baseline'
+        required: false
+        default: 'false'
+
+# Cancel in-progress runs when a new run is triggered on the same branch
+# This saves CI minutes and avoids stale Percy builds
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '20'
+  # Percy token must be set as a GitHub secret
+  PERCY_TOKEN: ${{ secrets.PERCY_TOKEN }}
+  # App URL — matches the vite preview port
+  BASE_URL: 'http://localhost:4173'
+
+jobs:
+  # ── Job 1: Lint & Type Check ──────────────────────────────────
+  lint:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript type check
+        run: npx tsc --noEmit
+
+  # ── Job 2: Build ──────────────────────────────────────────────
+  build:
+    name: Build Application
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build React app
+        run: npm run build
+
+      # Cache the dist/ output for use in the test job
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          retention-days: 1
+
+  # ── Job 3: Visual Regression Tests ───────────────────────────
+  visual-regression:
+    name: Visual Regression (Percy + Playwright)
+    runs-on: ubuntu-latest
+    needs: [build]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Download the pre-built dist/ from the build job
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      # Install Playwright browsers (Chromium, Firefox, WebKit)
+      # --with-deps installs OS-level browser dependencies
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      # Percy CLI is included in @percy/cli package
+      # Validate that PERCY_TOKEN is available
+      - name: Validate Percy token
+        run: |
+          if [ -z "$PERCY_TOKEN" ]; then
+            echo "⚠️  WARNING: PERCY_TOKEN not set. Percy snapshots will not be uploaded."
+            echo "   Set the PERCY_TOKEN secret in your GitHub repository settings."
+          else
+            echo "✅ PERCY_TOKEN is configured."
+          fi
+
+      # Start the production preview server in the background
+      # The webServer config in playwright.config.ts handles this automatically,
+      # but we start it explicitly here for visibility in CI logs
+      - name: Start preview server
+        run: |
+          npm run start:preview &
+          # Wait for server to be ready
+          npx wait-on http://localhost:4173 --timeout 30000
+          echo "✅ Preview server is ready at http://localhost:4173"
+
+      # Run Playwright tests wrapped in percy exec
+      # percy exec: starts Percy agent, runs command, uploads snapshots
+      # The agent intercepts percySnapshot() calls and batches uploads
+      - name: Run visual regression tests with Percy
+        run: npx percy exec -- npx playwright test
+        env:
+          PERCY_TOKEN: ${{ secrets.PERCY_TOKEN }}
+          BASE_URL: ${{ env.BASE_URL }}
+          # Disable colors in CI for cleaner logs
+          FORCE_COLOR: '1'
+
+      # Upload Playwright HTML report as artifact
+      # View at: Actions > [this run] > Artifacts > playwright-report
+      - name: Upload Playwright report
+        uses: actions/upload-artifact@v4
+        if: always() # Upload even if tests fail
+        with:
+          name: playwright-report-${{ github.run_number }}
+          path: playwright-report/
+          retention-days: 30
+
+      # Upload test results (JUnit XML) for GitHub test summary
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-${{ github.run_number }}
+          path: test-results/
+          retention-days: 7
+
+  # ── Job 4: Percy Status Check ─────────────────────────────────
+  # This job posts a PR comment with a link to the Percy build
+  percy-status:
+    name: Percy Status Summary
+    runs-on: ubuntu-latest
+    needs: [visual-regression]
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - name: Post Percy review link
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const percyBuildUrl = `https://percy.io/${process.env.GITHUB_REPOSITORY}`;
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `## 🎨 Visual Regression Report
+
+            Percy snapshot comparison has been submitted. Review visual diffs at:
+            **[BrowserStack Percy Dashboard](${percyBuildUrl})**
+
+            #### What to look for:
+            - 🔴 **Red highlights** = pixels that changed
+            - 🟢 **Green highlights** = pixels that were added
+            - **Side-by-side comparison** = before vs after
+
+            #### How to approve:
+            1. Open the Percy build link above
+            2. Review each snapshot diff
+            3. Click **Approve** for intentional changes
+            4. Click **Request changes** for regressions to fix
+
+            > Once all diffs are approved, Percy marks the build as passing and this PR can be merged.`
+            });

@@ -1,0 +1,44 @@
+# .percy.yml
+# Percy configuration for BrowserStack Percy visual regression testing
+#
+# Percy works by:
+# 1. Taking DOM snapshots during test runs
+# 2. Rendering them in Percy's cloud infrastructure
+# 3. Comparing pixel-by-pixel against the baseline
+# 4. Flagging visual diffs for review
+#
+# First run = baseline. Subsequent runs are compared against it.
+# Approved diffs become the new baseline.
+
+version: 2
+
+# Snapshot configuration
+snapshot:
+  # Minimum height for Percy snapshots
+  min-height: 1024
+
+  # Enable Percy to capture full-page snapshots
+  # This scrolls through the page to capture lazy-loaded content
+  enable-javascript: true
+
+# Percy project settings
+percy:
+  # Number of parallel snapshot threads
+  parallel-nonce: null
+
+# Browser widths to test at (responsive breakpoints)
+# These map to our viewport testing strategy:
+# - 375px: mobile (iPhone SE)
+# - 768px: tablet (iPad)
+# - 1280px: desktop (standard laptop)
+# - 1920px: wide desktop
+discovery:
+  allowed-hostnames:
+    - localhost
+    - 127.0.0.1
+
+# Upload settings
+# Note: strip-state-selectors is not a valid Percy config property
+# To handle dynamic content, use Percy's DOM diffing settings instead
+# upload:
+#   Additional settings can be added here as needed
