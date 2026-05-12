@@ -11,7 +11,7 @@ import { disableAnimations, waitForStableRender } from '../utils/percy-helpers'
 
 type VisualTestFixtures = {
   /** Page with auth set up and animations disabled */
-  authenticatedPage: ReturnType<typeof base.extend>
+  authenticatedPage: void
   /** Helper to toggle dark mode */
   toggleTheme: (theme: 'light' | 'dark') => Promise<void>
 }
@@ -24,35 +24,24 @@ type VisualTestFixtures = {
  * test('dashboard looks correct', async ({ page, toggleTheme }) => { ... })
  */
 export const test = base.extend<VisualTestFixtures>({
-  // Automatically disable animations for all tests using this fixture
-  page: async ({ page }, use) => {
-    // Navigate to page first to enable script injection
-    page.on('domcontentloaded', async () => {
-      await disableAnimations(page).catch(() => {
-        // Ignore errors during page load - animations will be disabled by Percy CSS
-      })
-    })
-    await use(page)
-  },
-
   // Fixture: authenticated page setup
   authenticatedPage: async ({ page }, use) => {
     await loginViaLocalStorage(page)
     await disableAnimations(page)
     await waitForStableRender(page)
-    await use(page)
+    await use()
   },
 
   // Fixture: theme toggle helper
   toggleTheme: async ({ page }, use) => {
     const toggle = async (theme: 'light' | 'dark') => {
-      await page.evaluate((t) => {
+      await page.evaluate((t: string) => {
         document.documentElement.setAttribute('data-theme', t)
         localStorage.setItem('theme', t)
       }, theme)
       await page.waitForTimeout(50) // Allow theme transition to apply
     }
-    await use(toggle as unknown as ReturnType<typeof base.extend>)
+    await use(toggle)
   },
 })
 

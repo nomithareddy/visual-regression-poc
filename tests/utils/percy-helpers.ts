@@ -122,52 +122,76 @@ export async function takeResponsiveSnapshots(
 /**
  * Wait for the page to be in a stable, render-complete state
  * This is critical for getting consistent Percy snapshots
- *
- * Waits for:
- * 1. Network to be idle (no pending requests)
- * 2. DOM to stop mutating
- * 3. All images to be loaded
- * 4. Custom fonts to be loaded
  */
 export async function waitForStableRender(page: Page): Promise<void> {
-  // Wait for network idle - ensures all async data is loaded
-  await page.waitForLoadState('networkidle')
+  // First disable animations on the page
+  await disableAnimations(page)
 
-  // Wait for all images to fully load
-  await page.evaluate(() => {
-    return Promise.all(
-      Array.from(document.querySelectorAll('img')).map((img) => {
-        if (img.complete) return Promise.resolve()
-        return new Promise<void>((resolve) => {
-          img.onload = () => resolve()
-          img.onerror = () => resolve() // Don't fail on broken images
-        })
-      })
-    )
-  })
+  // Wait for page to load
+  try {
+    await page.waitForLoadState('domcontentloaded', { timeout: 10000 })
+  } catch (e) {
+    console.warn('DOM load timeout')
+  }
 
-  // Wait for custom fonts to load
-  await page.evaluate(() => document.fonts.ready)
+  // Wait for network to be idle (with generous timeout)
+  try {
+    await Promise.race([
+      page.waitForLoadState('networkidle', { timeout: 8000 }),
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ])
+  } catch (error) {
+    console.warn('Network idle timeout - continuing')
+  }
 
-  // Small buffer for any final rendering passes
-  await page.waitForTimeout(100)
+  // Wait for main content to be visible
+  try {
+    await Promise.race([
+      page.waitForSelector('body', { state: 'visible', timeout: 5000 }),
+      new Promise((resolve) => setTimeout(resolve, 2000)),
+    ])
+  } catch (error) {
+    // Ignore
+  }
+
+  // Final buffer for rendering
+  await page.waitForTimeout(500)
 }
 
 /**
  * Disable animations on the page for stable snapshot capture
- * Use before taking snapshots if not using Percy CSS injection
  */
 export async function disableAnimations(page: Page): Promise<void> {
-  await page.addStyleTag({
-    content: `
-      *, *::before, *::after {
-        animation-duration: 0ms !important;
-        animation-delay: 0ms !important;
-        transition-duration: 0ms !important;
-        transition-delay: 0ms !important;
-      }
-    `,
-  })
+  try {
+    await page.addStyleTag({
+      content: `
+        *, *::before, *::after {
+          animation: none !important;
+          animation-duration: 0ms !important;
+          animation-delay: 0ms !important;
+          transition: none !important;
+          transition-duration: 0ms !important;
+          transition-delay: 0ms !important;
+        }
+        /* Disable any CSS animations globally */
+        @keyframes * {
+          from, to { }
+        }
+      `,
+    })
+
+    // Also disable via JavaScript
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--duration', '0ms')
+      // Stop any running animations
+      document.querySelectorAll('*').forEach((el) => {
+        ;(el as HTMLElement).style.animation = 'none'
+        ;(el as HTMLElement).style.transition = 'none'
+      })
+    })
+  } catch (error) {
+    console.warn('Could not disable animations:', error)
+  }
 }
 
 /**

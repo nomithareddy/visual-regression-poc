@@ -24,8 +24,8 @@ export default defineConfig({
   // Test directory
   testDir: './tests/e2e',
 
-  // Run tests in files in parallel
-  fullyParallel: true,
+  // Run tests serially for visual regression (avoid race conditions)
+  fullyParallel: false,
 
   // Fail the build on CI if you accidentally left test.only in the source code
   forbidOnly: !!process.env.CI,
@@ -33,8 +33,8 @@ export default defineConfig({
   // Retry on CI only
   retries: process.env.CI ? 2 : 0,
 
-  // Opt out of parallel tests on CI for deterministic Percy snapshots
-  workers: process.env.CI ? 1 : undefined,
+  // Run with single worker for serial test execution (visual regression needs deterministic order)
+  workers: 1,
 
   // Reporter configuration
   reporter: [
@@ -71,59 +71,52 @@ export default defineConfig({
   },
 
   // Projects = different browser/viewport combinations
-  // Each project generates separate Percy snapshots tagged by name
+  // For Percy visual regression testing, use only desktop
+  // For full cross-browser testing, uncomment additional projects
   projects: [
     {
       name: 'desktop',
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1280, height: 800 },
-        // Disable animations at browser level for stable snapshots
         contextOptions: {
           reducedMotion: 'reduce',
         },
       },
     },
-    {
-      name: 'desktop-wide',
-      use: {
-        ...devices['Desktop Chrome'],
-        viewport: { width: 1920, height: 1080 },
-        contextOptions: {
-          reducedMotion: 'reduce',
-        },
-      },
-    },
-    {
-      name: 'tablet',
-      use: {
-        ...devices['iPad (gen 7)'],
-        viewport: { width: 768, height: 1024 },
-        contextOptions: {
-          reducedMotion: 'reduce',
-        },
-      },
-    },
-    {
-      name: 'mobile',
-      use: {
-        ...devices['iPhone 13'],
-        viewport: { width: 375, height: 812 },
-        contextOptions: {
-          reducedMotion: 'reduce',
-        },
-      },
-    },
-    {
-      name: 'mobile-large',
-      use: {
-        ...devices['Pixel 5'],
-        viewport: { width: 393, height: 851 },
-        contextOptions: {
-          reducedMotion: 'reduce',
-        },
-      },
-    },
+    // Uncomment below for full cross-browser testing (generates duplicate Percy snapshots)
+    // {
+    //   name: 'desktop-wide',
+    //   use: {
+    //     ...devices['Desktop Chrome'],
+    //     viewport: { width: 1920, height: 1080 },
+    //     contextOptions: { reducedMotion: 'reduce' },
+    //   },
+    // },
+    // {
+    //   name: 'tablet',
+    //   use: {
+    //     ...devices['iPad (gen 7)'],
+    //     viewport: { width: 768, height: 1024 },
+    //     contextOptions: { reducedMotion: 'reduce' },
+    //   },
+    // },
+    // {
+    //   name: 'mobile',
+    //   use: {
+    //     ...devices['iPhone 13'],
+    //     viewport: { width: 375, height: 812 },
+    //     contextOptions: { reducedMotion: 'reduce' },
+    //   },
+    // },
+    // {
+    //   name: 'mobile-large',
+    //   use: {
+    //     ...devices['Pixel 5'],
+    //     viewport: { width: 393, height: 851 },
+    //     contextOptions: { reducedMotion: 'reduce' },
+    //   },
+    // },
   ],
 
   // Web server - starts the production build before running tests

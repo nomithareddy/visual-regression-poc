@@ -31,7 +31,10 @@ export async function loginViaUI(
   credentials: LoginCredentials = TEST_CREDENTIALS
 ): Promise<void> {
   await page.goto('/login')
-  await page.waitForLoadState('networkidle')
+
+  // Wait for login form to load
+  await page.waitForSelector('[data-testid="login-form"]', { state: 'visible', timeout: 10000 })
+  await page.waitForLoadState('domcontentloaded')
 
   // Fill in credentials
   await page.fill('[data-testid="email-input"]', credentials.email)
@@ -41,8 +44,21 @@ export async function loginViaUI(
   await page.click('[data-testid="login-button"]')
 
   // Wait for navigation to dashboard
-  await page.waitForURL('**/dashboard')
-  await page.waitForLoadState('networkidle')
+  await page.waitForURL('**/dashboard', { timeout: 15000 })
+
+  // Wait for dashboard to fully load
+  await page.waitForSelector('[data-testid="dashboard"]', { state: 'visible', timeout: 10000 })
+  await page.waitForLoadState('domcontentloaded')
+
+  // Additional wait for any network requests
+  try {
+    await page.waitForLoadState('networkidle', { timeout: 5000 })
+  } catch {
+    // Ignore timeout
+  }
+
+  // Final buffer
+  await page.waitForTimeout(1000)
 }
 
 /**
